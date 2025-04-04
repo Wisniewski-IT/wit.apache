@@ -1,0 +1,102 @@
+---
+# tasks file for wit.apache
+
+### ALLOW OVERRIDE: All!!!
+# apache2.conf
+# AllowOverride None -> All
+
+- name: Ubuntu add the ppa:ondrej/php repo
+  apt_repository:
+    repo: ppa:ondrej/php
+    update_cache: true
+  when: ansible_distribution == 'Ubuntu'
+
+- name: Enable Apache2 rewrite module
+  apache2_module:
+    state: present
+    name: rewrite
+### NOT ACTIVE???
+- name: Enable Apache2 ssl module
+  apache2_module:
+    state: present
+    name: ssl
+- name: restart apache2 server
+  service:
+    name: apache2
+    state: restarted
+
+- name: "UFW: allow SSH"
+  ufw:
+    rule: allow
+    port: ssh
+- name: "UFW: allow HTTP"
+  ufw:
+    rule: allow
+    port: http
+- name: "UFW: allow HTTPS and enable"
+  ufw:
+    rule: allow
+    port: https
+    state: enabled
+- name: "FILE: creating apache file system and rights"
+  file:
+    path: /var/www
+    state: directory
+    mode: g+s
+    owner: www-data
+    group: www-data
+- name: "FILE: creating apache file system and rights"
+  file:
+    path: /var/www/vhosts
+    state: directory
+    mode: '0755'
+    owner: www-data
+    group: www-data
+
+# required for certbot apache automation
+- name: Install python3-certbot-apache module
+  ansible.builtin.apt:
+    name: python3-certbot-apache
+    state: present
+
+
+############################
+
+
+# tasks file for wp-cli
+#- name: Check if wp-cli exists
+#  stat: path="{{ root_bin }}/wp"
+#  register: wpcli_exist
+#  tags:
+#    - always
+
+#- name: Updating wp-cli
+#  shell: "{{ root_bin }}/wp cli update --yes"
+#  when: wpcli_exist.stat.exists
+#  tags:
+#    - wp
+#    - update
+
+#- name: Download wp-cli
+#  get_url:
+#    url="https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar"
+#    dest="{{ root_bin }}/wp"
+#    force_basic_auth=yes
+#    mode=0755
+#  when: not wpcli_exist.stat.exists
+#  tags:
+#    - wp
+#    - install
+
+############################
+
+#- name: "WPCLI: prepare ansible for wpcli execution as www-data"
+#  file:
+#    path: /var/www/.ansible/
+#    state: directory
+#    recurse: yes
+#    owner: www-data
+#    group: www-data
+#    mode: '0755'
+
+############################
