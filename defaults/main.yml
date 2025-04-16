@@ -12,3 +12,4 @@ apache_listen_port: 80
 apache_restart_state: restarted
 apache_allow_override: "All"
 apache_options: "-Indexes +FollowSymLinks"
+php_default_version_debian: "8.4"

@@ -1,0 +1,33 @@
+- name: Enable Apache performance modules
+  apache2_module:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - expires
+    - deflate
+    - headers
+
+- name: Configure Apache performance settings
+  template:
+    src: performance.conf.j2
+    dest: /etc/apache2/conf-available/performance.conf
+  notify: restart apache
+
+- name: Enable PHP OpCache
+  lineinfile:
+    path: /etc/php/{{ php_default_version_debian }}/apache2/php.ini
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+  loop:
+    - { regexp: '^opcache.enable=', line: 'opcache.enable=1' }
+    - { regexp: '^opcache.memory_consumption=', line: 'opcache.memory_consumption=256' }
+    - { regexp: '^opcache.max_accelerated_files=', line: 'opcache.max_accelerated_files=10000' }
+    - { regexp: '^opcache.revalidate_freq=', line: 'opcache.revalidate_freq=60' }
+    - { regexp: '^memory_limit =', line: 'memory_limit = 256M' }
+  notify: restart php
+
+- name: Enable performance configuration
+  command: a2enconf performance
+  args:
+    creates: /etc/apache2/conf-enabled/performance.conf
+  notify: restart apache

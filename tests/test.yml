@@ -1,5 +1,60 @@
 ---
 - hosts: localhost
-  remote_user: root
-  roles:
-    - wit.apache
+  connection: local
+  become: true
+  vars:
+    php_default_version_debian: "8.3"
+
+  tasks:
+    - name: Verify Apache is installed and running
+      block:
+        - name: Check if Apache is installed
+          package:
+            name: apache2
+            state: present
+          check_mode: yes
+          register: apache_install
+          failed_when: apache_install.changed
+
+        - name: Verify Apache service is running
+          service:
+            name: apache2
+            state: started
+          check_mode: yes
+          register: apache_service
+          failed_when: apache_service.changed
+
+    - name: Verify required Apache modules are enabled
+      command: apache2ctl -M
+      register: apache_modules
+      changed_when: false
+      failed_when: |
+        not ('rewrite_module' in apache_modules.stdout and
+             'ssl_module' in apache_modules.stdout and
+             'expires_module' in apache_modules.stdout and
+             'deflate_module' in apache_modules.stdout)
+
+    - name: Verify PHP configuration
+      block:
+        - name: Check PHP OpCache settings
+          command: php -i
+          register: php_info
+          changed_when: false
+          failed_when: |
+            not ('opcache.enable => On' in php_info.stdout and
+                 'memory_limit => 256M' in php_info.stdout)
+
+    - name: Verify Apache performance configuration
+      stat:
+        path: /etc/apache2/conf-enabled/performance.conf
+      register: perf_conf
+      failed_when: not perf_conf.stat.exists
+
+    - name: Verify UFW rules
+      command: ufw status
+      register: ufw_status
+      changed_when: false
+      failed_when: |
+        not ('22/tcp' in ufw_status.stdout and
+             '80/tcp' in ufw_status.stdout and
+             '443/tcp' in ufw_status.stdout)

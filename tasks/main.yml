@@ -1,6 +1,11 @@
 ---
 # tasks file for wit.apache
 
+- name: Import DNS hostip check from wit.dnstools
+  ansible.builtin.include_role:
+    name: wit.dnstools
+    tasks_from: checkhostip
+
 ### ALLOW OVERRIDE: All!!!
 # apache2.conf
 # AllowOverride None -> All
@@ -58,6 +63,9 @@
   ansible.builtin.apt:
     name: python3-certbot-apache
     state: present
+
+- name: Include Apache performance optimizations
+  include_tasks: performance.yml
 
 
 ############################
