@@ -7,7 +7,7 @@ driver:
   name: docker
 platforms:
   - name: instance
-    image: geerlingguy/docker-ubuntu2204-ansible
+    image: docker.io/ubuntu:24.04
     pre_build_image: true
     command: "/lib/systemd/systemd"
     volumes:
