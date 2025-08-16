@@ -1,24 +1,23 @@
 ---
 - name: Converge
   hosts: all
-  become: true
   vars:
-    php_default_version_debian: "8.3"
-
-  pre_tasks:
-    - name: Install required packages
-      apt:
+    common_skip_dns_check: true
+    hostname: converge_test_host
+    ansible_managed: "Managed by Ansible — edits may be overwritten"
+    wit_devmode: false # set for debugging, not required in tests
+    # Use Ubuntu's default PHP on 22.04 to ensure php.ini path exists
+    php_default_version_debian: "8.1"
+  tasks:
+    - name: Install Apache and PHP packages for test
+      ansible.builtin.apt:
         name:
-          - dirmngr
-          - gpg
+          - apache2
+          - libapache2-mod-php
+          - php{{ php_default_version_debian }}-common
         state: present
         update_cache: true
 
-    - name: Update apt cache
-      apt:
-        update_cache: true
-        cache_valid_time: 3600
-
-  roles:
-    - role: geerlingguy.apache
-    - role: wit.apache
+    - name: Include role under test
+      ansible.builtin.include_role:
+        name: wit.apache
