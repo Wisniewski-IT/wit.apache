@@ -1,0 +1,154 @@
+---
+# tasks file for wit.apache
+
+- name: Import DNS hostip check from wit.dnstools
+  ansible.builtin.include_role:
+    name: wit.dnstools
+    tasks_from: checkhostip
+  when: not (common_skip_dns_check | default(false))
+
+### ALLOW OVERRIDE: All!!!
+# apache2.conf
+# AllowOverride None -> All
+
+- name: Ubuntu add the ppa:ondrej/php repo
+  apt_repository:
+    repo: ppa:ondrej/php
+    update_cache: true
+  when:
+    - ansible_distribution == 'Ubuntu'
+    - (ansible_virtualization_type | default('')) != 'docker'
+
+- name: Check for existing Let's Encrypt certificate for this host (server preflight)
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ inventory_hostname }}/fullchain.pem"
+  register: server_le_cert
+  tags: apache
+
+- name: Pre-disable forwarding SSL vhost if no certificate is present (server preflight)
+  ansible.builtin.command: a2dissite {{ inventory_hostname }}-forward-ssl.conf
+  when:
+    - (run_certbot | default(false))
+    - not (wp_use_external_cert | default(false))
+    - not (server_le_cert.stat.exists | default(false))
+  ignore_errors: true
+  notify: restart apache
+
+- name: Enable Apache2 rewrite module
+  apache2_module:
+    state: present
+    name: rewrite
+
+# Required for legacy access directives used by some templates (Order/Allow)
+- name: Enable Apache2 access_compat module
+  apache2_module:
+    state: present
+    name: access_compat
+
+- name: Enable Apache2 ssl module
+  apache2_module:
+    state: present
+    name: ssl
+- name: Ensure apache2 service is running and enabled
+  service:
+    name: apache2
+    state: started
+    enabled: true
+
+- name: Ensure ssl-cert package is installed (provides snakeoil certs)
+  ansible.builtin.apt:
+    name: ssl-cert
+    state: present
+    update_cache: yes
+  when: ansible_os_family == 'Debian'
+
+- name: Ensure UFW is installed (Debian/Ubuntu)
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+    update_cache: yes
+  when:
+    - ansible_os_family == 'Debian'
+    - (ansible_virtualization_type | default('')) != 'docker'
+
+- name: "UFW: allow SSH"
+  ufw:
+    rule: allow
+    port: ssh
+  when: (ansible_virtualization_type | default('')) != 'docker'
+- name: "UFW: allow HTTP"
+  ufw:
+    rule: allow
+    port: http
+  when: (ansible_virtualization_type | default('')) != 'docker'
+- name: "UFW: allow HTTPS and enable"
+  ufw:
+    rule: allow
+    port: https
+    state: enabled
+  when: (ansible_virtualization_type | default('')) != 'docker'
+- name: "FILE: creating apache file system and rights"
+  file:
+    path: /var/www
+    state: directory
+    mode: g+s
+    owner: www-data
+    group: www-data
+- name: "FILE: creating apache file system and rights"
+  file:
+    path: /var/www/vhosts
+    state: directory
+    mode: '0755'
+    owner: www-data
+    group: www-data
+
+# required for certbot apache automation
+- name: Install python3-certbot-apache module
+  ansible.builtin.apt:
+    name: python3-certbot-apache
+    state: present
+
+- name: Include Apache performance optimizations
+  include_tasks: performance.yml
+
+
+############################
+
+
+# tasks file for wp-cli
+#- name: Check if wp-cli exists
+#  stat: path="{{ root_bin }}/wp"
+#  register: wpcli_exist
+#  tags:
+#    - always
+
+#- name: Updating wp-cli
+#  shell: "{{ root_bin }}/wp cli update --yes"
+#  when: wpcli_exist.stat.exists
+#  tags:
+#    - wp
+#    - update
+
+#- name: Download wp-cli
+#  get_url:
+#    url="https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar"
+#    dest="{{ root_bin }}/wp"
+#    force_basic_auth=yes
+#    mode=0755
+#  when: not wpcli_exist.stat.exists
+#  tags:
+#    - wp
+#    - install
+
+############################
+
+#- name: "WPCLI: prepare ansible for wpcli execution as www-data"
+#  file:
+#    path: /var/www/.ansible/
+#    state: directory
+#    recurse: yes
+#    owner: www-data
+#    group: www-data
+#    mode: '0755'
+
+############################

@@ -1,0 +1,31 @@
+# {{ ansible_managed }}
+<VirtualHost {{ apache_listen_ip | default('*') }}:80>
+    ServerName {{ inventory_hostname }}
+    ServerAdmin {{ admin_email | default('root@localhost') }}
+    {# Build a unique alias list including www variants #}
+    {% set _aliases = [] %}
+    {% set _ = _aliases.append('www.' ~ inventory_hostname) %}
+    {% if host_alias is defined %}
+      {% for a in host_alias %}
+        {% if a not in _aliases %}{% set _ = _aliases.append(a) %}{% endif %}
+        {% if not a.startswith('www.') %}
+          {% set ww = 'www.' ~ a %}
+          {% if ww not in _aliases %}{% set _ = _aliases.append(ww) %}{% endif %}
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+    {% if _aliases|length > 0 %}
+    ServerAlias {{ _aliases | join(' ') }}
+    {% endif %}
+
+    # Forward/redirect to the specified external site/path
+{% if forward_site is defined %}
+    Redirect 301 / https://{{ forward_site }}/
+{% elif forward_url is defined %}
+    Redirect 301 / {{ forward_url }}
+{% else %}
+    # No forwarding target defined
+    RewriteEngine On
+    RewriteRule ^ - [R=404,L]
+{% endif %}
+</VirtualHost>

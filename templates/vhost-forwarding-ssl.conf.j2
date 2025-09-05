@@ -1,0 +1,49 @@
+# {{ ansible_managed }}
+<IfModule mod_ssl.c>
+  <VirtualHost {{ apache_listen_ip | default('*') }}:443>
+    ServerName {{ inventory_hostname }}
+    ServerAdmin {{ admin_email | default('root@localhost') }}
+    {# Build a unique alias list including www variants #}
+    {% set _aliases = [] %}
+    {% set _ = _aliases.append('www.' ~ inventory_hostname) %}
+    {% if host_alias is defined %}
+      {% for a in host_alias %}
+        {% if a not in _aliases %}{% set _ = _aliases.append(a) %}{% endif %}
+        {% if not a.startswith('www.') %}
+          {% set ww = 'www.' ~ a %}
+          {% if ww not in _aliases %}{% set _ = _aliases.append(ww) %}{% endif %}
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+    {% if _aliases|length > 0 %}
+    ServerAlias {{ _aliases | join(' ') }}
+    {% endif %}
+
+    SSLEngine on
+{% if wp_use_external_cert | default(false) | bool %}
+    SSLCertificateFile {{ wp_ssl_cert_file }}
+    SSLCertificateKeyFile {{ wp_ssl_key_file }}
+{% if wp_ssl_chain_file is defined and wp_ssl_chain_file|length > 0 %}
+    SSLCertificateChainFile {{ wp_ssl_chain_file }}
+{% endif %}
+{% elif (run_certbot | default(false) | bool) and (letsencrypt_cert_exists is defined) and (letsencrypt_cert_exists.stat.exists | default(false)) %}
+    SSLCertificateFile /etc/letsencrypt/live/{{ inventory_hostname }}/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/{{ inventory_hostname }}/privkey.pem
+{% else %}
+    # Fallback to snakeoil to allow vhost to load and perform redirects
+    SSLCertificateFile /etc/ssl/certs/ssl-cert-snakeoil.pem
+    SSLCertificateKeyFile /etc/ssl/private/ssl-cert-snakeoil.key
+{% endif %}
+
+    # Redirect all HTTPS requests to target
+{% if forward_site is defined %}
+    Redirect 301 / https://{{ forward_site }}/
+{% elif forward_url is defined %}
+    Redirect 301 / {{ forward_url }}
+{% else %}
+    # No forwarding target defined
+    Redirect 404 /
+{% endif %}
+
+  </VirtualHost>
+</IfModule>
