@@ -10,3 +10,4 @@
 - include_tasks: server.yml
 
 - include_tasks: hosts.yml
+  when: apache_configure_vhosts | default(true)

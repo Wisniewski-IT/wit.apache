@@ -8,6 +8,8 @@
     wit_devmode: false # set for debugging, not required in tests
     # Use Ubuntu's default PHP on 22.04 to ensure php.ini path exists
     php_default_version_debian: "8.1"
+    # Disable virtual host configuration for testing
+    apache_configure_vhosts: false
   tasks:
     - name: Install Apache and PHP packages for test
       ansible.builtin.apt:
