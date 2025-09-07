@@ -111,6 +111,9 @@
 - name: Include Apache performance optimizations
   include_tasks: performance.yml
 
+- name: Include Apache failsafe configuration
+  include_tasks: apache-service.yml
+
 
 ############################
 

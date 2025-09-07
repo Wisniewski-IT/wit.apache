@@ -14,3 +14,9 @@ apache_service: apache2
 apache_allow_override: "All"
 apache_options: "-Indexes +FollowSymLinks"
 php_default_version_debian: "8.4"
+
+# Apache service configuration
+apache_service_restart: "always"
+apache_service_restart_sec: 10
+# Maximum number of restart attempts in a time window
+apache_service_start_limit_burst: 5

@@ -10,3 +10,8 @@
     # In this role, PHP runs via libapache2-mod-php; restarting Apache reloads php.ini
     name: apache2
     state: restarted
+
+- name: reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: yes
+  when: ansible_service_mgr == "systemd"
