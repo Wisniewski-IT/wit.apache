@@ -1,8 +1,9 @@
 ---
 - name: Lookup DNS for inventory_hostname
+# TODO: consolidate in wit.dnstools role
   block:
-    - name: "Check DNS if {{ inventory_hostname }} resolves to {{ hostip }}"
-      command: dig +short {{ inventory_hostname }} A
+    - name: "Check DNS if {{ (dns_domain | default(inventory_hostname)) }} resolves to {{ hostip }}"
+      command: dig +short {{ (dns_domain | default(inventory_hostname)) }} A @8.8.8.8
       register: dig_result
       changed_when: false
 
@@ -10,12 +11,12 @@
       set_fact:
         dns_ip: "{{ dig_result.stdout_lines[0] | default('') }}"
 
-    - name: Verify DNS IP matches hostip
+    - name: Verify DNS IP matches hostip (any A)
       assert:
         that:
-          - dns_ip == hostip
-        fail_msg: "DNS IP ({{ dns_ip }}) does not match expected hostip ({{ hostip }})"
-        success_msg: "DNS IP matches expected hostip ({{ hostip }})"
+          - hostip in dig_result.stdout_lines
+        fail_msg: "DNS IPs ({{ dig_result.stdout_lines }}) do not include expected hostip ({{ hostip }})"
+        success_msg: "DNS IPs include expected hostip ({{ hostip }})"
       ignore_errors: true
       register: dns_check_result
 

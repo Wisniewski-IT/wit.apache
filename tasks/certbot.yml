@@ -28,11 +28,16 @@
   when: _wp_need_issue | bool
   tags: certbot
 
-- name: "Verify the DNS resolution of {{ inventory_hostname }}"
-  ansible.builtin.command: "dig +short {{ inventory_hostname }}"
+- name: "Verify the DNS resolution of {{ dns_domain | default(inventory_hostname) }}"
+  ansible.builtin.command: "dig +short {{ dns_domain | default(inventory_hostname) }} A @8.8.8.8"
   register: main_dns_check
   changed_when: false
-  failed_when: main_dns_check.stdout.strip() != hostip
+  failed_when: false
+  tags: certbot
+
+- name: Evaluate primary DNS match
+  set_fact:
+    _wp_dns_matches: "{{ (hostip in (main_dns_check.stdout_lines | default([]))) }}"
   tags: certbot
 
 - name: Ensure certbot is installed
@@ -123,7 +128,7 @@
   tags: certbot
 
 - name: Check external DNS resolution of domain
-  ansible.builtin.command: dig +short {{ inventory_hostname }}
+  ansible.builtin.command: dig +short {{ inventory_hostname }} A @8.8.8.8
   register: _wp_external_dns
   changed_when: false
   failed_when: false

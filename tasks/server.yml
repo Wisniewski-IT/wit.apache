@@ -11,6 +11,16 @@
 # apache2.conf
 # AllowOverride None -> All
 
+- name: Configure APT to accept Release info changes (Label) on Debian/Ubuntu
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/99allow-releaseinfo-change
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      Acquire::AllowReleaseInfoChange::Label "true";
+  when: ansible_os_family == 'Debian'
+
 - name: Ubuntu add the ppa:ondrej/php repo
   apt_repository:
     repo: ppa:ondrej/php
