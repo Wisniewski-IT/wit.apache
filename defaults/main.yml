@@ -9,7 +9,7 @@ apache_vhosts_template: "vhost.conf.j2"
 # variables from geerlingguy.apache
 apache_listen_ip: "*"
 apache_listen_port: 80
-apache_restart_state: restarted
+apache_restart_state: reloaded
 apache_service: apache2
 apache_allow_override: "All"
 apache_options: "-Indexes +FollowSymLinks"
