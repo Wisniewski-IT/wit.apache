@@ -65,6 +65,44 @@
     state: started
     enabled: true
 
+- name: Set Apache MPM to prefork
+  apache2_module:
+    name: mpm_prefork
+    state: present
+  when: apache_mpm | default('prefork') == 'prefork'
+  notify: restart apache
+
+- name: Disable Apache mpm_event when prefork is selected
+  apache2_module:
+    name: mpm_event
+    state: absent
+  when: apache_mpm | default('prefork') == 'prefork'
+  notify: restart apache
+
+- name: Set Apache MPM to event
+  apache2_module:
+    name: mpm_event
+    state: present
+  when: apache_mpm | default('prefork') == 'event'
+  notify: restart apache
+
+- name: Disable Apache mpm_prefork when event is selected
+  apache2_module:
+    name: mpm_prefork
+    state: absent
+  when: apache_mpm | default('prefork') == 'event'
+  notify: restart apache
+
+- name: Deploy mpm_prefork configuration (MaxRequestWorkers)
+  template:
+    src: mpm_prefork.conf.j2
+    dest: /etc/apache2/mods-available/mpm_prefork.conf
+    owner: root
+    group: root
+    mode: '0644'
+  when: apache_mpm | default('prefork') == 'prefork'
+  notify: restart apache
+
 - name: Ensure ssl-cert package is installed (provides snakeoil certs)
   ansible.builtin.apt:
     name: ssl-cert

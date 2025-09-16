@@ -26,3 +26,8 @@ webroot: "/var/www/vhosts"
 
 # Control whether to configure virtual hosts (disable for testing)
 apache_configure_vhosts: true
+
+# Apache MPM and concurrency settings
+# Supported values: prefork, event (only prefork config is templated here)
+apache_mpm: prefork
+apache_max_request_workers: 60
