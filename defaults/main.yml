@@ -22,6 +22,9 @@ webroot: "/var/www/vhosts"
 
 apache_configure_server: true
 
+# Default redirect target for the Ubuntu default site (000-default.conf)
+apache_default_redirect_target: "https://your-site.com"
+
 # Control whether to configure virtual hosts (disable for testing)
 apache_configure_vhosts: true
 apache_vhosts_sites: {}

@@ -152,13 +152,26 @@
     identifier: ssl_module
     warn_mpm_absent: true
   when: apache_ssl_status.rc != 0
+
+# Replace default Ubuntu site with a permanent redirect to wit-hosting.de
+- name: Deploy default redirect site configuration
+  template:
+    src: 000-default-redirect.conf.j2
+    dest: /etc/apache2/sites-available/000-default.conf
+    owner: root
+    group: root
+    mode: '0644'
+  notify: restart apache
+
+- name: Enable default redirect site
+  command: a2ensite 000-default.conf
+  notify: restart apache
+
 - name: Ensure apache2 service is running and enabled
   service:
     name: apache2
     state: started
     enabled: true
-
- 
 
 - name: Ensure ssl-cert package is installed (provides snakeoil certs)
   ansible.builtin.apt:
