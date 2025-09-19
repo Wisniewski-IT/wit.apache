@@ -44,52 +44,56 @@
   ignore_errors: true
   notify: restart apache
 
-- name: Enable Apache2 rewrite module
-  apache2_module:
-    state: present
-    name: rewrite
-
-# Required for legacy access directives used by some templates (Order/Allow)
-- name: Enable Apache2 access_compat module
-  apache2_module:
-    state: present
-    name: access_compat
-
-- name: Enable Apache2 ssl module
-  apache2_module:
-    state: present
-    name: ssl
-- name: Ensure apache2 service is running and enabled
-  service:
-    name: apache2
-    state: started
-    enabled: true
-
-- name: Set Apache MPM to prefork
-  apache2_module:
-    name: mpm_prefork
-    state: present
-  when: apache_mpm | default('prefork') == 'prefork'
+- name: Pre-disable SSL vhost if no certificate is present (server preflight)
+  ansible.builtin.command: a2dissite {{ inventory_hostname }}-ssl.conf
+  when:
+    - (run_certbot | default(false))
+    - not (wp_use_external_cert | default(false))
+    - not (server_le_cert.stat.exists | default(false))
+  ignore_errors: true
   notify: restart apache
 
 - name: Disable Apache mpm_event when prefork is selected
   apache2_module:
     name: mpm_event
     state: absent
+    ignore_configcheck: true
   when: apache_mpm | default('prefork') == 'prefork'
   notify: restart apache
 
-- name: Set Apache MPM to event
+- name: Disable Apache mpm_worker when prefork is selected
   apache2_module:
-    name: mpm_event
+    name: mpm_worker
+    state: absent
+    ignore_configcheck: true
+  when: apache_mpm | default('prefork') == 'prefork'
+  notify: restart apache
+
+- name: Set Apache MPM to prefork
+  apache2_module:
+    name: mpm_prefork
     state: present
-  when: apache_mpm | default('prefork') == 'event'
+    identifier: mpm_prefork_module
+    ignore_configcheck: true
+    warn_mpm_absent: true
+  when: apache_mpm | default('prefork') == 'prefork'
   notify: restart apache
 
 - name: Disable Apache mpm_prefork when event is selected
   apache2_module:
     name: mpm_prefork
     state: absent
+    ignore_configcheck: true
+  when: apache_mpm | default('prefork') == 'event'
+  notify: restart apache
+
+- name: Set Apache MPM to event
+  apache2_module:
+    name: mpm_event
+    state: present
+    identifier: mpm_event_module
+    ignore_configcheck: true
+    warn_mpm_absent: true
   when: apache_mpm | default('prefork') == 'event'
   notify: restart apache
 
@@ -102,6 +106,59 @@
     mode: '0644'
   when: apache_mpm | default('prefork') == 'prefork'
   notify: restart apache
+
+- name: Check if Apache2 rewrite module is enabled
+  ansible.builtin.command: a2query -m rewrite
+  register: apache_rewrite_status
+  changed_when: false
+  failed_when: false
+
+- name: Enable Apache2 rewrite module
+  apache2_module:
+    state: present
+    name: rewrite
+    ignore_configcheck: true
+    identifier: rewrite_module
+    warn_mpm_absent: true
+  when: apache_rewrite_status.rc != 0
+
+# Required for legacy access directives used by some templates (Order/Allow)
+- name: Check if Apache2 access_compat module is enabled
+  ansible.builtin.command: a2query -m access_compat
+  register: apache_access_compat_status
+  changed_when: false
+  failed_when: false
+
+- name: Enable Apache2 access_compat module
+  apache2_module:
+    state: present
+    name: access_compat
+    ignore_configcheck: true
+    identifier: access_compat_module
+    warn_mpm_absent: true
+  when: apache_access_compat_status.rc != 0
+
+- name: Check if Apache2 ssl module is enabled
+  ansible.builtin.command: a2query -m ssl
+  register: apache_ssl_status
+  changed_when: false
+  failed_when: false
+
+- name: Enable Apache2 ssl module
+  apache2_module:
+    state: present
+    name: ssl
+    ignore_configcheck: true
+    identifier: ssl_module
+    warn_mpm_absent: true
+  when: apache_ssl_status.rc != 0
+- name: Ensure apache2 service is running and enabled
+  service:
+    name: apache2
+    state: started
+    enabled: true
+
+ 
 
 - name: Ensure ssl-cert package is installed (provides snakeoil certs)
   ansible.builtin.apt:

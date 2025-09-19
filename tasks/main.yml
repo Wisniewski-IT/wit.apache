@@ -8,6 +8,7 @@
   when: not (common_skip_dns_check | default(false))
 
 - include_tasks: server.yml
+  when: apache_configure_server | default(true)
 
 - include_tasks: hosts.yml
   when: apache_configure_vhosts | default(true)
