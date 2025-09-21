@@ -7,10 +7,12 @@
     {% set _ = _aliases.append('www.' ~ inventory_hostname) %}
     {% if host_alias is defined %}
       {% for a in host_alias %}
-        {% if a not in _aliases %}{% set _ = _aliases.append(a) %}{% endif %}
-        {% if not a.startswith('www.') %}
-          {% set ww = 'www.' ~ a %}
-          {% if ww not in _aliases %}{% set _ = _aliases.append(ww) %}{% endif %}
+        {% if a is string and (a | length > 0) %}
+          {% if a not in _aliases %}{% set _ = _aliases.append(a) %}{% endif %}
+          {% if not a.startswith('www.') %}
+            {% set ww = 'www.' ~ a %}
+            {% if ww not in _aliases %}{% set _ = _aliases.append(ww) %}{% endif %}
+          {% endif %}
         {% endif %}
       {% endfor %}
     {% endif %}
@@ -41,3 +43,4 @@
 {% endif %}
 
 </VirtualHost>
+
