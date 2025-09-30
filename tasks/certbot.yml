@@ -201,3 +201,32 @@
   meta: flush_handlers
   when: _wp_need_issue | bool
   tags: certbot
+
+# Cleanup temporary ACME files (only if they are the placeholder)
+- name: Stat temporary ACME index.html
+  ansible.builtin.stat:
+    path: "{{ webroot }}/{{ inventory_hostname }}/index.html"
+  register: _wp_acme_index_stat
+  tags: certbot
+
+- name: Read temporary ACME index.html
+  ansible.builtin.slurp:
+    path: "{{ webroot }}/{{ inventory_hostname }}/index.html"
+  register: _wp_acme_index_slurp
+  when: _wp_acme_index_stat.stat.exists
+  tags: certbot
+
+- name: Remove temporary ACME index.html if it matches placeholder
+  ansible.builtin.file:
+    path: "{{ webroot }}/{{ inventory_hostname }}/index.html"
+    state: absent
+  when: _wp_acme_index_stat.stat.exists and (
+          (_wp_acme_index_slurp.content | b64decode) is search('Certificate validation in progress\.')
+        )
+  tags: certbot
+
+- name: Remove ACME reachability probe file if present
+  ansible.builtin.file:
+    path: "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge/acme-reachability.txt"
+    state: absent
+  tags: certbot

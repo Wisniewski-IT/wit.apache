@@ -1,6 +1,7 @@
 # {{ ansible_managed }}
 <VirtualHost {{ apache_listen_ip | default('*') }}:80>
     ServerName {{ inventory_hostname }}
+    ServerAlias www.{{ inventory_hostname }}
 
     ServerAdmin {{ admin_email | default('root@localhost') }}
 
