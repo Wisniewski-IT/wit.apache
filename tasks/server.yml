@@ -153,6 +153,36 @@
     warn_mpm_absent: true
   when: apache_ssl_status.rc != 0
 
+- name: Check if Apache2 proxy_fcgi module is enabled
+  ansible.builtin.command: a2query -m proxy_fcgi
+  register: apache_proxy_fcgi_status
+  changed_when: false
+  failed_when: false
+
+- name: Enable Apache2 proxy_fcgi module for PHP-FPM
+  apache2_module:
+    state: present
+    name: proxy_fcgi
+    ignore_configcheck: true
+    identifier: proxy_fcgi_module
+    warn_mpm_absent: true
+  when: apache_proxy_fcgi_status.rc != 0
+  notify: restart apache
+
+- name: Check if mod_php is enabled
+  ansible.builtin.command: a2query -m php{{ php_default_version_debian }}
+  register: apache_modphp_status
+  changed_when: false
+  failed_when: false
+
+- name: Disable mod_php in favor of PHP-FPM
+  apache2_module:
+    state: absent
+    name: php{{ php_default_version_debian }}
+    ignore_configcheck: true
+  when: apache_modphp_status.rc == 0
+  notify: restart apache
+
 # Replace default Ubuntu site with a permanent redirect to wit-hosting.de
 - name: Deploy default redirect site configuration
   template:

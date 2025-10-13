@@ -2,6 +2,9 @@
 <VirtualHost {{ apache_listen_ip | default('*') }}:80>
     ServerName {{ inventory_hostname }}
     ServerAlias www.{{ inventory_hostname }}
+    {% if host_alias is defined and host_alias | length > 0 %}
+    ServerAlias {% for a in host_alias %}{{ a }} {% endfor %}
+    {% endif %}
 
     ServerAdmin {{ admin_email | default('root@localhost') }}
 

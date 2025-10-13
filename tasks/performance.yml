@@ -29,7 +29,7 @@
     php_ini_path: "{{ (php_ini_stats.results | selectattr('stat.exists', 'defined') | selectattr('stat.exists') | map(attribute='stat') | map(attribute='path') | list)[0] }}"
   when: php_ini_stats is defined and (php_ini_stats.results | selectattr('stat.exists', 'defined') | selectattr('stat.exists') | list | length) > 0
 
-- name: Enable PHP OpCache
+- name: Enable PHP OpCache (apache2/php.ini - not used when FPM is active)
   lineinfile:
     path: "{{ php_ini_path }}"
     regexp: "{{ item.regexp }}"
@@ -39,7 +39,6 @@
     - { regexp: '^opcache.memory_consumption=', line: 'opcache.memory_consumption=256' }
     - { regexp: '^opcache.max_accelerated_files=', line: 'opcache.max_accelerated_files=10000' }
     - { regexp: '^opcache.revalidate_freq=', line: 'opcache.revalidate_freq=60' }
-    - { regexp: '^memory_limit =', line: 'memory_limit = 256M' }
   when: php_ini_path is defined
   notify: restart php
 
