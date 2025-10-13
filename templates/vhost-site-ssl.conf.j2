@@ -32,6 +32,11 @@
     DocumentRoot "/var/www/vhosts/{{ inventory_hostname }}"
     LogLevel warn
 
+    # PHP-FPM proxy configuration
+    <FilesMatch "\.php$">
+        SetHandler "proxy:unix:/run/php/php{{ php_default_version_debian }}-fpm.sock|fcgi://localhost"
+    </FilesMatch>
+
     # Expose ACME HTTP-01 challenge directly and bypass .htaccess rewrites (defensive)
     Alias /.well-known/acme-challenge "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge"
     <Directory "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge">
