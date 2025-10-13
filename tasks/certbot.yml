@@ -83,6 +83,26 @@
       }}
   tags: certbot
 
+- name: Read existing certificate SANs (if present)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    openssl x509 -in "{{ letsencrypt_cert_dir }}/{{ inventory_hostname }}/fullchain.pem" -noout -text \
+      | grep -o 'DNS:[^,\n]*' \
+      | sed 's/DNS://'
+  args:
+    executable: /bin/bash
+  register: _wp_existing_sans
+  changed_when: false
+  failed_when: false
+  when: wp_certfile_exists.stat.exists
+  tags: certbot
+
+- name: Re-evaluate need to issue if SANs missing
+  set_fact:
+    _wp_need_issue: "{{ _wp_need_issue or ((_wp_certbot_domains | difference(_wp_existing_sans.stdout_lines | default([]))) | length > 0) }}"
+  when: _wp_certbot_domains is defined
+  tags: certbot
+
 # (moved earlier)
 
 - name: Ensure .well-known/acme-challenge directory exists
