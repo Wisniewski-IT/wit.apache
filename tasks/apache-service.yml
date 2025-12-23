@@ -8,7 +8,7 @@
     mode: '0755'
     owner: root
     group: root
-  when: ansible_service_mgr == "systemd"
+  when: ansible_facts['service_mgr'] == "systemd"
 
 - name: Configure Apache systemd service for automatic restart
   ansible.builtin.template:
@@ -20,9 +20,9 @@
   notify:
     - reload systemd
     - restart apache
-  when: ansible_service_mgr == "systemd"
+  when: ansible_facts['service_mgr'] == "systemd"
 
 - name: Reload systemd daemon to apply changes
   ansible.builtin.systemd:
     daemon_reload: yes
-  when: ansible_service_mgr == "systemd"
+  when: ansible_facts['service_mgr'] == "systemd"

@@ -14,4 +14,4 @@
 - name: reload systemd
   ansible.builtin.systemd:
     daemon_reload: yes
-  when: ansible_service_mgr == "systemd"
+  when: ansible_facts['service_mgr'] == "systemd"
