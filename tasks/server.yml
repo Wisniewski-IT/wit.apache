@@ -19,15 +19,15 @@
     mode: '0644'
     content: |
       Acquire::AllowReleaseInfoChange::Label "true";
-  when: ansible_os_family == 'Debian'
+  when: ansible_facts['os_family'] == 'Debian'
 
 - name: Ubuntu add the ppa:ondrej/php repo
   apt_repository:
     repo: ppa:ondrej/php
     update_cache: true
   when:
-    - ansible_distribution == 'Ubuntu'
-    - (ansible_virtualization_type | default('')) != 'docker'
+    - ansible_facts['distribution'] == 'Ubuntu'
+    - (ansible_facts['virtualization_type'] | default('')) != 'docker'
 
 - name: Check for existing Let's Encrypt certificate for this host (server preflight)
   ansible.builtin.stat:
@@ -208,7 +208,7 @@
     name: ssl-cert
     state: present
     update_cache: yes
-  when: ansible_os_family == 'Debian'
+  when: ansible_facts['os_family'] == 'Debian'
 
 - name: Ensure UFW is installed (Debian/Ubuntu)
   ansible.builtin.apt:
@@ -216,25 +216,25 @@
     state: present
     update_cache: yes
   when:
-    - ansible_os_family == 'Debian'
-    - (ansible_virtualization_type | default('')) != 'docker'
+    - ansible_facts['os_family'] == 'Debian'
+    - (ansible_facts['virtualization_type'] | default('')) != 'docker'
 
 - name: "UFW: allow SSH"
   ufw:
     rule: allow
     port: ssh
-  when: (ansible_virtualization_type | default('')) != 'docker'
+  when: (ansible_facts['virtualization_type'] | default('')) != 'docker'
 - name: "UFW: allow HTTP"
   ufw:
     rule: allow
     port: http
-  when: (ansible_virtualization_type | default('')) != 'docker'
+  when: (ansible_facts['virtualization_type'] | default('')) != 'docker'
 - name: "UFW: allow HTTPS and enable"
   ufw:
     rule: allow
     port: https
     state: enabled
-  when: (ansible_virtualization_type | default('')) != 'docker'
+  when: (ansible_facts['virtualization_type'] | default('')) != 'docker'
 - name: "FILE: creating apache file system and rights"
   file:
     path: /var/www

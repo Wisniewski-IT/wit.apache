@@ -18,14 +18,19 @@
     ServerAlias {{ _aliases | join(' ') }}
     {% endif %}
 
+    # Handle ACME challenges before redirecting
+    RewriteEngine On
+    RewriteCond %{REQUEST_URI} ^/\.well-known/acme-challenge/
+    RewriteRule ^ - [L]
+
     # Forward/redirect to the specified external site/path
 {% if forward_site is defined %}
     Redirect 301 / https://{{ forward_site }}/
 {% elif forward_url is defined %}
+
     Redirect 301 / {{ forward_url }}
 {% else %}
     # No forwarding target defined
-    RewriteEngine On
     RewriteRule ^ - [R=404,L]
 {% endif %}
 </VirtualHost>
