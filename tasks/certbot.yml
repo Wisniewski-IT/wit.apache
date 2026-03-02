@@ -58,16 +58,22 @@
   ignore_errors: true
   when: host_alias is defined and host_alias | length > 0
 
+- name: Check if hostname is a top-level domain (not a subdomain)
+  set_fact:
+    _wp_is_tld: "{{ inventory_hostname.split('.') | length == 2 }}"
+  tags: certbot
+
 - name: Check external DNS resolution of www subdomain
   ansible.builtin.command: dig +short www.{{ inventory_hostname }}
   register: _wp_external_dns_www
   changed_when: false
   failed_when: false
+  when: _wp_is_tld | bool
   tags: certbot
 
 - name: Determine if www subdomain exists
   set_fact:
-    _wp_has_www: "{{ (_wp_external_dns_www.stdout | default('')).strip() | length > 0 }}"
+    _wp_has_www: "{{ _wp_is_tld | bool and (_wp_external_dns_www.stdout | default('')).strip() | length > 0 }}"
   tags: certbot
 
 - name: Build certbot domain list (inventory + optional www + aliases)
