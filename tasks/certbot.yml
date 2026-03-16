@@ -73,7 +73,7 @@
 
 - name: Determine if www subdomain exists
   set_fact:
-    _wp_has_www: "{{ _wp_is_tld | bool and (_wp_external_dns_www.stdout | default('')).strip() | length > 0 }}"
+    _wp_has_www: "{{ (_wp_is_tld | bool) and not (certbot_skip_www | default(false) | bool) and ((_wp_external_dns_www.stdout | default('')).strip() | length > 0) }}"
   tags: certbot
 
 - name: Build certbot domain list (inventory + optional www + aliases)
