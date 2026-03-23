@@ -11,4 +11,6 @@
   when: apache_configure_server | default(true)
 
 - include_tasks: hosts.yml
-  when: apache_configure_vhosts | default(true)
+  when:
+    - apache_configure_vhosts | default(true)
+    - (witwp_maintenance | default('none')) != 'remove'

@@ -89,6 +89,28 @@
       }}
   tags: certbot
 
+- name: Check external DNS resolution for all certificate domains (A via 8.8.8.8)
+  ansible.builtin.command: "dig +short {{ item }} A @8.8.8.8"
+  register: _wp_external_dns_san_checks
+  changed_when: false
+  failed_when: false
+  loop: "{{ _wp_certbot_domains | default([]) }}"
+  when: _wp_need_issue | bool and (_wp_certbot_domains | length > 0)
+  tags: certbot
+
+- name: Evaluate external DNS match for all certificate domains
+  ansible.builtin.set_fact:
+    _wp_external_dns_sans_match: >-
+      {%- set ok = true -%}
+      {%- for r in (_wp_external_dns_san_checks.results | default([])) -%}
+      {%-   if (hostip | default('')) not in (r.stdout_lines | default([])) -%}
+      {%-     set ok = false -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ ok }}
+  when: _wp_need_issue | bool and (_wp_certbot_domains | length > 0)
+  tags: certbot
+
 - name: Read existing certificate SANs (if present)
   ansible.builtin.shell: |
     set -euo pipefail
@@ -207,6 +229,7 @@
   changed_when: "'Congratulations!' in (certbot_out.stdout | default('')) or 'Successfully received certificate' in (certbot_out.stdout | default(''))"
   when: _wp_need_issue | bool
         and (_wp_certbot_domains | length > 0)
+        and (_wp_external_dns_sans_match | default(false) | bool)
         and (_wp_external_dns.stdout.strip() == (hostip | default('')))
         and (_wp_local_curl_test.stdout | default('0')) == '200'
   tags: certbot
