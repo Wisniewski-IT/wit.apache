@@ -21,6 +21,21 @@
       Acquire::AllowReleaseInfoChange::Label "true";
   when: ansible_facts['os_family'] == 'Debian'
 
+- name: Ubuntu remove legacy ondrej/php apt source entries (avoid Signed-By conflicts)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/apt/sources.list.d/ondrej-ubuntu-php-{{ ansible_facts['distribution_release'] }}.list
+    - /etc/apt/sources.list.d/ondrej-ubuntu-php-{{ ansible_facts['distribution_release'] }}.sources
+    - /etc/apt/sources.list.d/ppa_ondrej_php_ubuntu.list
+    - /etc/apt/sources.list.d/ppa_ondrej_php_ubuntu.sources
+    - /etc/apt/sources.list.d/ondrej-php.list
+    - /etc/apt/sources.list.d/ondrej-php.sources
+  when:
+    - ansible_facts['distribution'] == 'Ubuntu'
+    - (ansible_facts['virtualization_type'] | default('')) != 'docker'
+
 - name: Ubuntu add the ppa:ondrej/php repo
   apt_repository:
     repo: ppa:ondrej/php
