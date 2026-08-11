@@ -271,6 +271,16 @@
     name: python3-certbot-apache
     state: present
 
+- name: Set up certbot renewal cron job
+  ansible.builtin.cron:
+    name: "certbot renew"
+    user: "{{ certbot_auto_renew_user | default('root') }}"
+    hour: "{{ certbot_auto_renew_hour | default('4') }}"
+    minute: "{{ certbot_auto_renew_minute | default('30') }}"
+    job: "certbot renew {{ certbot_auto_renew_options | default('--quiet') }}"
+    state: "{{ (certbot_auto_renew | default(true)) | ternary('present', 'absent') }}"
+  when: certbot_auto_renew | default(true)
+
 - name: Include Apache performance optimizations
   include_tasks: performance.yml
 
