@@ -8,9 +8,19 @@
     wit_devmode: false # set for debugging, not required in tests
     # Use Ubuntu's default PHP on 22.04 to ensure php.ini path exists
     php_default_version_debian: "8.1"
-    # Disable virtual host configuration for testing
-    apache_configure_vhosts: false
+    # Enable virtual host configuration for static copy testing
+    apache_configure_vhosts: true
+    admin_email: "test@example.invalid"
+    apache_copy: "static-source"
+    apache_copy_source: "localhost"
+    apache_copy_source_dir: "/tmp/apache-static-source"
   tasks:
+    - name: Create static Apache copy source
+      ansible.builtin.copy:
+        dest: /tmp/apache-static-source/index.html
+        content: "static copy verification"
+        mode: '0644'
+
     - name: Install Apache and PHP packages for test
       ansible.builtin.apt:
         name:

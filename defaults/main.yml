@@ -20,6 +20,22 @@ apache_service_start_limit_burst: 5
 # Default webroot path for virtual hosts
 webroot: "/var/www/vhosts"
 
+# Source site to copy for a static Apache site; set to a hostname/path
+# or "none" to disable copy
+apache_copy: "none"
+
+# Source host for copying static site content
+apache_copy_source: "localhost"
+
+# Optional SSH user and arguments for remote source hosts
+apache_copy_ssh_user: ""
+apache_copy_ssh_args: ""
+
+# Optional exact source directory; otherwise source webroot plus
+# apache_copy is used
+apache_copy_source_dir: ""
+apache_copy_source_webroot: "{{ webroot }}"
+
 apache_configure_server: true
 
 # Default redirect target for the Ubuntu default site (000-default.conf)

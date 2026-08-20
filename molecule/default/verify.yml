@@ -55,6 +55,28 @@
       vars:
         php_ini_text: "{{ (php_ini_content.content | b64decode) if php_ini_stat.stat.exists else '' }}"
 
+    - name: Verify copied static site file exists
+      ansible.builtin.stat:
+        path: /var/www/vhosts/instance/index.html
+      register: copied_static_site_file
+
+    - name: Assert copied static site file exists
+      ansible.builtin.assert:
+        that:
+          - copied_static_site_file.stat.exists
+          - copied_static_site_file.stat.pw_name == 'www-data'
+          - copied_static_site_file.stat.gr_name == 'www-data'
+
+    - name: Verify Apache vhost configuration exists
+      ansible.builtin.stat:
+        path: /etc/apache2/sites-available/instance.conf
+      register: apache_vhost_file
+
+    - name: Assert Apache vhost configuration exists
+      ansible.builtin.assert:
+        that:
+          - apache_vhost_file.stat.exists
+
     - name: Verify apache2 is running (docker-friendly)
       ansible.builtin.command: pidof apache2
       register: apache_pidof

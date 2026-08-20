@@ -20,7 +20,35 @@ add user to docker group:
 
 ## Role Variables
 
-A description of the settable variables for this role should go here, including any variables that are in defaults/main.yml, vars/main.yml, and any variables that can/should be set via parameters to the role. Any variables that are read from other roles and/or the global scope (ie. hostvars, group vars, etc.) should be mentioned here as well.
+### Static site copy
+
+Set `apache_copy` to a source site identifier to create the Apache vhost and copy the source files into the target webroot. The default value is `none`, which disables copying.
+
+- `apache_copy`: Source site identifier. The target is `{{ webroot }}/{{ inventory_hostname }}`.
+- `apache_copy_source`: Source host, defaulting to `localhost`. Any other value is accessed over SSH.
+- `apache_copy_source_dir`: Optional exact source directory. If empty, the source directory is resolved as `apache_copy_source_webroot/apache_copy`.
+- `apache_copy_source_webroot`: Source webroot, defaulting to `webroot`.
+- `apache_copy_ssh_user`: Optional SSH user for remote sources.
+- `apache_copy_ssh_args`: Optional additional SSH arguments.
+
+The source directory must exist. The target directory must be empty; the role fails before copying when it already contains files or directories. Existing target content is never deleted or overwritten.
+
+Example for a local source:
+
+```yaml
+apache_copy: "existing-site.example"
+apache_copy_source: "localhost"
+apache_copy_source_webroot: "/var/www/vhosts"
+```
+
+Example for a remote source:
+
+```yaml
+apache_copy: "existing-site.example"
+apache_copy_source: "source.example"
+apache_copy_source_dir: "/var/www/vhosts/existing-site.example/httpdocs"
+apache_copy_ssh_user: "root"
+```
 
 ## Dependencies
 
