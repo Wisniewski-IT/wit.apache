@@ -26,7 +26,7 @@
 {% if wp_ssl_chain_file is defined and wp_ssl_chain_file|length > 0 %}
     SSLCertificateChainFile {{ wp_ssl_chain_file }}
 {% endif %}
-{% elif (run_certbot | default(false) | bool) and (letsencrypt_cert_exists is defined) and (letsencrypt_cert_exists.stat.exists | default(false)) %}
+{% elif run_certbot | default(false) | bool %}
     SSLCertificateFile /etc/letsencrypt/live/{{ inventory_hostname }}/fullchain.pem
     SSLCertificateKeyFile /etc/letsencrypt/live/{{ inventory_hostname }}/privkey.pem
 {% else %}

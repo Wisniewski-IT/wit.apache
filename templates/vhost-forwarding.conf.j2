@@ -18,17 +18,20 @@
     ServerAlias {{ _aliases | join(' ') }}
     {% endif %}
 
-    # Handle ACME challenges before redirecting
-    RewriteEngine On
-    RewriteCond %{REQUEST_URI} ^/\.well-known/acme-challenge/
-    RewriteRule ^ - [L]
+    # Serve ACME challenges locally before redirecting other requests
+    Alias /.well-known/acme-challenge "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge"
+    <Directory "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge">
+        Options None
+        AllowOverride None
+        Require all granted
+    </Directory>
 
     # Forward/redirect to the specified external site/path
 {% if forward_site is defined %}
-    Redirect 301 / https://{{ forward_site }}/
+    RedirectMatch 301 ^/(?!\.well-known/acme-challenge/)(.*)$ https://{{ forward_site }}/$1
 {% elif forward_url is defined %}
 
-    Redirect 301 / {{ forward_url }}
+    RedirectMatch 301 ^/(?!\.well-known/acme-challenge/)(.*)$ {{ forward_url }}/$1
 {% else %}
     # No forwarding target defined
     RewriteRule ^ - [R=404,L]
