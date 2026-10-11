@@ -25,6 +25,59 @@
     _wp_need_issue: "{{ _wp_need_issue or (wp_certfile_exists.stat.exists and (_wp_cert_not_expiring.rc | default(0) | int != 0)) }}"
   tags: certbot
 
+- name: Check if hostname is a top-level domain (not a subdomain)
+  set_fact:
+    _wp_is_tld: "{{ inventory_hostname.split('.') | length == 2 }}"
+  tags: certbot
+
+- name: Check external DNS resolution of www subdomain
+  ansible.builtin.command: dig +short +time=5 +tries=2 www.{{ inventory_hostname }} A @8.8.8.8
+  register: _wp_external_dns_www
+  changed_when: false
+  failed_when: false
+  when: _wp_is_tld | bool
+  tags: certbot
+
+- name: Determine if www subdomain exists
+  set_fact:
+    _wp_has_www: "{{ (_wp_is_tld | bool) and not (certbot_skip_www | default(false) | bool) and ((_wp_external_dns_www.stdout | default('')).strip() | length > 0) }}"
+  tags: certbot
+
+- name: Build certbot domain list (inventory + optional www + aliases)
+  set_fact:
+    _wp_certbot_domains: >-
+      {{
+        (
+          [inventory_hostname]
+          + ( _wp_has_www | bool
+              | ternary(['www.' ~ inventory_hostname], []) )
+          + (host_alias | default([]))
+          + ( (certbot_skip_www | default(false) | bool)
+              | ternary([], (host_alias | default([]) | map('regex_replace', '^', 'www.') | list)) )
+        ) | unique
+      }}
+  tags: certbot
+
+- name: Read existing certificate SANs (if present)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    openssl x509 -in "{{ letsencrypt_cert_dir }}/{{ inventory_hostname }}/fullchain.pem" -noout -text \
+      | grep -o 'DNS:[^,\n]*' \
+      | sed 's/DNS://'
+  args:
+    executable: /bin/bash
+  register: _wp_existing_sans
+  changed_when: false
+  failed_when: false
+  when: wp_certfile_exists.stat.exists
+  tags: certbot
+
+- name: Re-evaluate need to issue if SANs missing
+  ansible.builtin.set_fact:
+    _wp_need_issue: "{{ _wp_need_issue or ((_wp_certbot_domains | difference(_wp_existing_sans.stdout_lines | default([]))) | length > 0) }}"
+  when: _wp_certbot_domains is defined
+  tags: certbot
+
 - name: Install temporary ACME-only HTTP vhost
   template:
     src: vhost-acme.conf.j2
@@ -62,7 +115,7 @@
   tags: certbot
 
 - name: "Verify the DNS resolution of aliases"
-  ansible.builtin.command: "dig +short {{ item }}"
+  ansible.builtin.command: "dig +short +time=5 +tries=2 {{ item }} A @8.8.8.8"
   register: alias_dns_checks
   changed_when: false
   failed_when: alias_dns_checks.stdout.strip() != hostip
@@ -72,37 +125,6 @@
   tags: certbot
   ignore_errors: true
   when: host_alias is defined and host_alias | length > 0
-
-- name: Check if hostname is a top-level domain (not a subdomain)
-  set_fact:
-    _wp_is_tld: "{{ inventory_hostname.split('.') | length == 2 }}"
-  tags: certbot
-
-- name: Check external DNS resolution of www subdomain
-  ansible.builtin.command: dig +short www.{{ inventory_hostname }}
-  register: _wp_external_dns_www
-  changed_when: false
-  failed_when: false
-  when: _wp_is_tld | bool
-  tags: certbot
-
-- name: Determine if www subdomain exists
-  set_fact:
-    _wp_has_www: "{{ (_wp_is_tld | bool) and not (certbot_skip_www | default(false) | bool) and ((_wp_external_dns_www.stdout | default('')).strip() | length > 0) }}"
-  tags: certbot
-
-- name: Build certbot domain list (inventory + optional www + aliases)
-  set_fact:
-    _wp_certbot_domains: >-
-      {{
-        (
-          [inventory_hostname]
-          + ( _wp_has_www | bool
-              | ternary(['www.' ~ inventory_hostname], []) )
-          + (host_alias | default([]))
-        ) | unique
-      }}
-  tags: certbot
 
 - name: Check external DNS resolution for all certificate domains (A via 8.8.8.8)
   ansible.builtin.command: "dig +short {{ item }} A @8.8.8.8"
@@ -124,26 +146,6 @@
       {%- endfor -%}
       {{ ok }}
   when: _wp_need_issue | bool and (_wp_certbot_domains | length > 0)
-  tags: certbot
-
-- name: Read existing certificate SANs (if present)
-  ansible.builtin.shell: |
-    set -euo pipefail
-    openssl x509 -in "{{ letsencrypt_cert_dir }}/{{ inventory_hostname }}/fullchain.pem" -noout -text \
-      | grep -o 'DNS:[^,\n]*' \
-      | sed 's/DNS://'
-  args:
-    executable: /bin/bash
-  register: _wp_existing_sans
-  changed_when: false
-  failed_when: false
-  when: wp_certfile_exists.stat.exists
-  tags: certbot
-
-- name: Re-evaluate need to issue if SANs missing
-  set_fact:
-    _wp_need_issue: "{{ _wp_need_issue or ((_wp_certbot_domains | difference(_wp_existing_sans.stdout_lines | default([]))) | length > 0) }}"
-  when: _wp_certbot_domains is defined
   tags: certbot
 
 # (moved earlier)
