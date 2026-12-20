@@ -1,0 +1,49 @@
+- name: Enable Apache performance modules
+  apache2_module:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - expires
+    - deflate
+    - headers
+
+- name: Configure Apache performance settings
+  template:
+    src: performance.conf.j2
+    dest: /etc/apache2/conf-available/performance.conf
+  notify: restart apache
+
+- name: Discover PHP ini path
+  vars:
+    php_ini_candidates:
+      - "/etc/php/{{ php_default_version_debian }}/apache2/php.ini"
+      - "/etc/php/{{ php_default_version_debian }}/fpm/php.ini"
+      - "/etc/php/{{ php_default_version_debian }}/cli/php.ini"
+  stat:
+    path: "{{ item }}"
+  loop: "{{ php_ini_candidates }}"
+  register: php_ini_stats
+
+- name: Set PHP ini path fact
+  set_fact:
+    php_ini_path: "{{ (php_ini_stats.results | selectattr('stat.exists', 'defined') | selectattr('stat.exists') | map(attribute='stat') | map(attribute='path') | list)[0] }}"
+  when: php_ini_stats is defined and (php_ini_stats.results | selectattr('stat.exists', 'defined') | selectattr('stat.exists') | list | length) > 0
+
+- name: Enable PHP OpCache (apache2/php.ini - not used when FPM is active)
+  lineinfile:
+    path: "{{ php_ini_path }}"
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+  loop:
+    - { regexp: '^opcache.enable=', line: 'opcache.enable=1' }
+    - { regexp: '^opcache.memory_consumption=', line: 'opcache.memory_consumption=256' }
+    - { regexp: '^opcache.max_accelerated_files=', line: 'opcache.max_accelerated_files=10000' }
+    - { regexp: '^opcache.revalidate_freq=', line: 'opcache.revalidate_freq=60' }
+  when: php_ini_path is defined
+  notify: restart php
+
+- name: Enable performance configuration
+  command: a2enconf performance
+  args:
+    creates: /etc/apache2/conf-enabled/performance.conf
+  notify: restart apache

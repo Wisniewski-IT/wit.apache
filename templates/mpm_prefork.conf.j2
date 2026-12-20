@@ -1,0 +1,11 @@
+# Managed by Ansible (wit.apache)
+# Apache MPM prefork configuration
+
+<IfModule mpm_prefork_module>
+    # Keep defaults for process counts; cap concurrency via MaxRequestWorkers
+    StartServers 5
+    MinSpareServers 5
+    MaxSpareServers 10
+    MaxRequestWorkers {{ apache_max_request_workers | default(60) }}
+    MaxConnectionsPerChild 0
+</IfModule>

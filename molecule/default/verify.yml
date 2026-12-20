@@ -1,0 +1,84 @@
+---
+- name: Verify wit.apache role state
+  hosts: all
+  gather_facts: false
+  vars:
+    php_default_version_debian: "{{ hostvars[inventory_hostname].php_default_version_debian | default('8.1') }}"
+    php_ini_path: "/etc/php/{{ php_default_version_debian }}/apache2/php.ini"
+  tasks:
+    - name: Check Apache modules are enabled
+      ansible.builtin.command: "a2query -m {{ item }}"
+      register: a2query_result
+      changed_when: false
+      failed_when: a2query_result.rc != 0 or ('enabled' not in a2query_result.stdout)
+      loop:
+        - expires
+        - deflate
+        - headers
+
+    - name: Verify performance config file exists (conf-available)
+      ansible.builtin.stat:
+        path: /etc/apache2/conf-available/performance.conf
+      register: perf_available
+
+    - name: Verify performance config is enabled (conf-enabled symlink)
+      ansible.builtin.stat:
+        path: /etc/apache2/conf-enabled/performance.conf
+      register: perf_enabled
+
+    - name: Assert performance config present and enabled
+      ansible.builtin.assert:
+        that:
+          - perf_available.stat.exists
+          - perf_enabled.stat.exists
+
+    - name: Verify php.ini exists for selected version
+      ansible.builtin.stat:
+        path: "{{ php_ini_path }}"
+      register: php_ini_stat
+
+    - name: Read php.ini
+      ansible.builtin.slurp:
+        path: "{{ php_ini_path }}"
+      register: php_ini_content
+      when: php_ini_stat.stat.exists
+
+    - name: Assert OpCache and memory settings are applied
+      ansible.builtin.assert:
+        that:
+          - php_ini_stat.stat.exists
+          - (php_ini_text is search('^opcache.enable=1', multiline=True))
+          - (php_ini_text is search('^opcache.memory_consumption=256', multiline=True))
+          - (php_ini_text is search('^opcache.max_accelerated_files=10000', multiline=True))
+          - (php_ini_text is search('^opcache.revalidate_freq=60', multiline=True))
+          - (php_ini_text is search('^memory_limit = 256M', multiline=True))
+      vars:
+        php_ini_text: "{{ (php_ini_content.content | b64decode) if php_ini_stat.stat.exists else '' }}"
+
+    - name: Verify copied static site file exists
+      ansible.builtin.stat:
+        path: /var/www/vhosts/instance/index.html
+      register: copied_static_site_file
+
+    - name: Assert copied static site file exists
+      ansible.builtin.assert:
+        that:
+          - copied_static_site_file.stat.exists
+          - copied_static_site_file.stat.pw_name == 'www-data'
+          - copied_static_site_file.stat.gr_name == 'www-data'
+
+    - name: Verify Apache vhost configuration exists
+      ansible.builtin.stat:
+        path: /etc/apache2/sites-available/instance.conf
+      register: apache_vhost_file
+
+    - name: Assert Apache vhost configuration exists
+      ansible.builtin.assert:
+        that:
+          - apache_vhost_file.stat.exists
+
+    - name: Verify apache2 is running (docker-friendly)
+      ansible.builtin.command: pidof apache2
+      register: apache_pidof
+      changed_when: false
+      failed_when: apache_pidof.rc != 0

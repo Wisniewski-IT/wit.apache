@@ -1,0 +1,28 @@
+---
+# Failsafe configuration for Apache service
+
+- name: Create systemd override directory for apache2
+  ansible.builtin.file:
+    path: /etc/systemd/system/apache2.service.d
+    state: directory
+    mode: '0755'
+    owner: root
+    group: root
+  when: ansible_facts['service_mgr'] == "systemd"
+
+- name: Configure Apache systemd service for automatic restart
+  ansible.builtin.template:
+    src: apache2-service.conf.j2
+    dest: /etc/systemd/system/apache2.service.d/override.conf
+    mode: '0644'
+    owner: root
+    group: root
+  notify:
+    - reload systemd
+    - restart apache
+  when: ansible_facts['service_mgr'] == "systemd"
+
+- name: Reload systemd daemon to apply changes
+  ansible.builtin.systemd:
+    daemon_reload: yes
+  when: ansible_facts['service_mgr'] == "systemd"

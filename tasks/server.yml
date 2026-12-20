@@ -1,0 +1,348 @@
+---
+# tasks file for wit.apache
+
+- name: Import DNS hostip check from wit.dnstools
+  ansible.builtin.include_role:
+    name: wit.dnstools
+    tasks_from: checkhostip
+  when: not (common_skip_dns_check | default(false))
+
+### ALLOW OVERRIDE: All!!!
+# apache2.conf
+# AllowOverride None -> All
+
+- name: Configure APT to accept Release info changes (Label) on Debian/Ubuntu
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/99allow-releaseinfo-change
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      Acquire::AllowReleaseInfoChange::Label "true";
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Ubuntu remove legacy ondrej/php apt source entries (avoid Signed-By conflicts)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/apt/sources.list.d/ondrej-ubuntu-php-{{ ansible_facts['distribution_release'] }}.list
+    - /etc/apt/sources.list.d/ondrej-ubuntu-php-{{ ansible_facts['distribution_release'] }}.sources
+    - /etc/apt/sources.list.d/ppa_ondrej_php_ubuntu.list
+    - /etc/apt/sources.list.d/ppa_ondrej_php_ubuntu.sources
+    - /etc/apt/sources.list.d/ondrej-php.list
+    - /etc/apt/sources.list.d/ondrej-php.sources
+  when:
+    - ansible_facts['distribution'] == 'Ubuntu'
+    - (ansible_facts['virtualization_type'] | default('')) != 'docker'
+
+- name: Ubuntu add the ppa:ondrej/php repo
+  apt_repository:
+    repo: ppa:ondrej/php
+    update_cache: true
+  when:
+    - ansible_facts['distribution'] == 'Ubuntu'
+    - (ansible_facts['virtualization_type'] | default('')) != 'docker'
+
+- name: Check for existing Let's Encrypt certificate for this host (server preflight)
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ inventory_hostname }}/fullchain.pem"
+  register: server_le_cert
+  tags: apache
+
+- name: Pre-disable forwarding SSL vhost if no certificate is present (server preflight)
+  ansible.builtin.command: a2dissite {{ inventory_hostname }}-forward-ssl.conf
+  when:
+    - (run_certbot | default(false))
+    - not (wp_use_external_cert | default(false))
+    - not (server_le_cert.stat.exists | default(false))
+  ignore_errors: true
+  notify: restart apache
+
+- name: Pre-disable SSL vhost if no certificate is present (server preflight)
+  ansible.builtin.command: a2dissite {{ inventory_hostname }}-ssl.conf
+  when:
+    - (run_certbot | default(false))
+    - not (wp_use_external_cert | default(false))
+    - not (server_le_cert.stat.exists | default(false))
+  ignore_errors: true
+  notify: restart apache
+
+- name: Disable Apache mpm_event when prefork is selected
+  apache2_module:
+    name: mpm_event
+    state: absent
+    ignore_configcheck: true
+  when: apache_mpm | default('prefork') == 'prefork'
+  notify: restart apache
+
+- name: Disable Apache mpm_worker when prefork is selected
+  apache2_module:
+    name: mpm_worker
+    state: absent
+    ignore_configcheck: true
+  when: apache_mpm | default('prefork') == 'prefork'
+  notify: restart apache
+
+- name: Set Apache MPM to prefork
+  apache2_module:
+    name: mpm_prefork
+    state: present
+    identifier: mpm_prefork_module
+    ignore_configcheck: true
+    warn_mpm_absent: true
+  when: apache_mpm | default('prefork') == 'prefork'
+  notify: restart apache
+
+- name: Disable Apache mpm_prefork when event is selected
+  apache2_module:
+    name: mpm_prefork
+    state: absent
+    ignore_configcheck: true
+  when: apache_mpm | default('prefork') == 'event'
+  notify: restart apache
+
+- name: Set Apache MPM to event
+  apache2_module:
+    name: mpm_event
+    state: present
+    identifier: mpm_event_module
+    ignore_configcheck: true
+    warn_mpm_absent: true
+  when: apache_mpm | default('prefork') == 'event'
+  notify: restart apache
+
+- name: Deploy mpm_prefork configuration (MaxRequestWorkers)
+  template:
+    src: mpm_prefork.conf.j2
+    dest: /etc/apache2/mods-available/mpm_prefork.conf
+    owner: root
+    group: root
+    mode: '0644'
+  when: apache_mpm | default('prefork') == 'prefork'
+  notify: restart apache
+
+- name: Check if Apache2 rewrite module is enabled
+  ansible.builtin.command: a2query -m rewrite
+  register: apache_rewrite_status
+  changed_when: false
+  failed_when: false
+
+- name: Enable Apache2 rewrite module
+  apache2_module:
+    state: present
+    name: rewrite
+    ignore_configcheck: true
+    identifier: rewrite_module
+    warn_mpm_absent: true
+  when: apache_rewrite_status.rc != 0
+
+# Required for legacy access directives used by some templates (Order/Allow)
+- name: Check if Apache2 access_compat module is enabled
+  ansible.builtin.command: a2query -m access_compat
+  register: apache_access_compat_status
+  changed_when: false
+  failed_when: false
+
+- name: Enable Apache2 access_compat module
+  apache2_module:
+    state: present
+    name: access_compat
+    ignore_configcheck: true
+    identifier: access_compat_module
+    warn_mpm_absent: true
+  when: apache_access_compat_status.rc != 0
+
+- name: Check if Apache2 ssl module is enabled
+  ansible.builtin.command: a2query -m ssl
+  register: apache_ssl_status
+  changed_when: false
+  failed_when: false
+
+- name: Enable Apache2 ssl module
+  apache2_module:
+    state: present
+    name: ssl
+    ignore_configcheck: true
+    identifier: ssl_module
+    warn_mpm_absent: true
+  when: apache_ssl_status.rc != 0
+
+- name: Check if Apache2 proxy_fcgi module is enabled
+  ansible.builtin.command: a2query -m proxy_fcgi
+  register: apache_proxy_fcgi_status
+  changed_when: false
+  failed_when: false
+
+- name: Enable Apache2 proxy_fcgi module for PHP-FPM
+  apache2_module:
+    state: present
+    name: proxy_fcgi
+    ignore_configcheck: true
+    identifier: proxy_fcgi_module
+    warn_mpm_absent: true
+  when: apache_proxy_fcgi_status.rc != 0
+  notify: restart apache
+
+- name: Check if mod_php is enabled
+  ansible.builtin.command: a2query -m php{{ php_default_version_debian }}
+  register: apache_modphp_status
+  changed_when: false
+  failed_when: false
+
+- name: Disable mod_php in favor of PHP-FPM
+  apache2_module:
+    state: absent
+    name: php{{ php_default_version_debian }}
+    ignore_configcheck: true
+  when: apache_modphp_status.rc == 0
+  notify: restart apache
+
+# Replace default Ubuntu site with a permanent redirect to wit-hosting.de
+- name: Deploy default redirect site configuration
+  template:
+    src: 000-default-redirect.conf.j2
+    dest: /etc/apache2/sites-available/000-default.conf
+    owner: root
+    group: root
+    mode: '0644'
+  notify: restart apache
+
+- name: Enable default redirect site
+  command: a2ensite 000-default.conf
+  notify: restart apache
+
+- name: Ensure apache2 service is running and enabled
+  service:
+    name: apache2
+    state: started
+    enabled: true
+
+- name: Ensure ssl-cert package is installed (provides snakeoil certs)
+  ansible.builtin.apt:
+    name: ssl-cert
+    state: present
+    update_cache: yes
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Ensure UFW is installed (Debian/Ubuntu)
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+    update_cache: yes
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - (ansible_facts['virtualization_type'] | default('')) != 'docker'
+
+- name: "UFW: allow SSH"
+  ufw:
+    rule: allow
+    port: ssh
+  when: (ansible_facts['virtualization_type'] | default('')) != 'docker'
+- name: "UFW: allow HTTP"
+  ufw:
+    rule: allow
+    port: http
+  when: (ansible_facts['virtualization_type'] | default('')) != 'docker'
+- name: "UFW: allow HTTPS and enable"
+  ufw:
+    rule: allow
+    port: https
+    state: enabled
+  when: (ansible_facts['virtualization_type'] | default('')) != 'docker'
+- name: "FILE: creating apache file system and rights"
+  file:
+    path: /var/www
+    state: directory
+    mode: g+s
+    owner: www-data
+    group: www-data
+- name: "FILE: creating apache file system and rights"
+  file:
+    path: /var/www/vhosts
+    state: directory
+    mode: '0755'
+    owner: www-data
+    group: www-data
+
+# required for certbot apache automation
+- name: Install python3-certbot-apache module
+  ansible.builtin.apt:
+    name: python3-certbot-apache
+    state: present
+
+- name: Ensure certbot renewal timer is enabled
+  ansible.builtin.systemd:
+    name: certbot.timer
+    enabled: true
+    state: started
+
+- name: Install Apache reload deploy hook for certbot
+  ansible.builtin.copy:
+    dest: /etc/letsencrypt/renewal-hooks/deploy/reload-apache
+    owner: root
+    group: root
+    mode: '0755'
+    content: |
+      #!/bin/sh
+      systemctl reload apache2
+
+- name: Remove legacy certbot renewal cron job
+  ansible.builtin.cron:
+    name: "certbot renew"
+    user: www-data
+    state: absent
+
+- name: Remove legacy Certbot automatic renewal cron job
+  ansible.builtin.cron:
+    name: "Certbot automatic renewal."
+    user: www-data
+    state: absent
+
+- name: Include Apache performance optimizations
+  include_tasks: performance.yml
+
+- name: Include Apache failsafe configuration
+  include_tasks: apache-service.yml
+
+
+############################
+
+
+# tasks file for wp-cli
+#- name: Check if wp-cli exists
+#  stat: path="{{ root_bin }}/wp"
+#  register: wpcli_exist
+#  tags:
+#    - always
+
+#- name: Updating wp-cli
+#  shell: "{{ root_bin }}/wp cli update --yes"
+#  when: wpcli_exist.stat.exists
+#  tags:
+#    - wp
+#    - update
+
+#- name: Download wp-cli
+#  get_url:
+#    url="https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar"
+#    dest="{{ root_bin }}/wp"
+#    force_basic_auth=yes
+#    mode=0755
+#  when: not wpcli_exist.stat.exists
+#  tags:
+#    - wp
+#    - install
+
+############################
+
+#- name: "WPCLI: prepare ansible for wpcli execution as www-data"
+#  file:
+#    path: /var/www/.ansible/
+#    state: directory
+#    recurse: yes
+#    owner: www-data
+#    group: www-data
+#    mode: '0755'
+
+############################

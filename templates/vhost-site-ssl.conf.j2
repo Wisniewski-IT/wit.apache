@@ -1,0 +1,61 @@
+# {{ ansible_managed }}
+<IfModule mod_ssl.c>
+  <VirtualHost {{ apache_listen_ip | default('*') }}:443>
+    ServerName {{ inventory_hostname }}
+    ServerAdmin {{ admin_email }}
+    {# Build a unique alias list including www variants #}
+    {% set _aliases = [] %}
+    {% set _ = _aliases.append('www.' ~ inventory_hostname) %}
+    {% if host_alias is defined %}
+      {% for a in host_alias %}
+        {% if a is string and (a | length > 0) %}
+          {% if a not in _aliases %}{% set _ = _aliases.append(a) %}{% endif %}
+          {% if not a.startswith('www.') %}
+            {% set ww = 'www.' ~ a %}
+            {% if ww not in _aliases %}{% set _ = _aliases.append(ww) %}{% endif %}
+          {% endif %}
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+    {% if _aliases|length > 0 %}
+    ServerAlias {{ _aliases | join(' ') }}
+    {% endif %}
+
+{% if inventory_hostname is defined %}
+      <Directory "/var/www/vhosts/{{ inventory_hostname }}">
+        AllowOverride All
+        Order allow,deny
+        Allow from all
+      </Directory>
+{% endif %}
+
+    DocumentRoot "/var/www/vhosts/{{ inventory_hostname }}"
+    LogLevel warn
+
+    # PHP-FPM proxy configuration
+    <FilesMatch "\.php$">
+        SetHandler "proxy:unix:/run/php/php{{ php_default_version_debian }}-fpm.sock|fcgi://localhost"
+    </FilesMatch>
+
+    # Expose ACME HTTP-01 challenge directly and bypass .htaccess rewrites (defensive)
+    Alias /.well-known/acme-challenge "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge"
+    <Directory "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge">
+      Options None
+      AllowOverride None
+      Require all granted
+    </Directory>
+
+    SSLEngine on
+{% if wp_use_external_cert | default(false) | bool %}
+    SSLCertificateFile {{ wp_ssl_cert_file }}
+    SSLCertificateKeyFile {{ wp_ssl_key_file }}
+{% if wp_ssl_chain_file is defined and wp_ssl_chain_file|length > 0 %}
+    SSLCertificateChainFile {{ wp_ssl_chain_file }}
+{% endif %}
+{% else %}
+    SSLCertificateFile /etc/letsencrypt/live/{{ inventory_hostname }}/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/{{ inventory_hostname }}/privkey.pem
+{% endif %}
+
+  </VirtualHost>
+</IfModule>

@@ -1,0 +1,22 @@
+[Service]
+# Restart Apache automatically on failure
+Restart={{ apache_service_restart }}
+RestartSec={{ apache_service_restart_sec }}
+
+# Consider the service failed if it exits with non-zero status
+# or if it doesn't start within the timeout
+TimeoutStartSec=60
+TimeoutStopSec=30
+
+# Restart the service if it crashes or exits unexpectedly
+# This includes segfaults, killed processes, etc.
+KillMode=mixed
+KillSignal=SIGTERM
+
+# Additional restart conditions
+RestartPreventExitStatus=
+RestartForceExitStatus=1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+
+# Maximum number of restart attempts in a time window
+StartLimitBurst={{ apache_service_start_limit_burst }}
+StartLimitIntervalSec=300

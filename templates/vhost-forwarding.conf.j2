@@ -1,0 +1,39 @@
+# {{ ansible_managed }}
+<VirtualHost {{ apache_listen_ip | default('*') }}:80>
+    ServerName {{ inventory_hostname }}
+    ServerAdmin {{ admin_email | default('root@localhost') }}
+    {# Build a unique alias list including www variants #}
+    {% set _aliases = [] %}
+    {% set _ = _aliases.append('www.' ~ inventory_hostname) %}
+    {% if host_alias is defined %}
+      {% for a in host_alias %}
+        {% if a not in _aliases %}{% set _ = _aliases.append(a) %}{% endif %}
+        {% if not a.startswith('www.') %}
+          {% set ww = 'www.' ~ a %}
+          {% if ww not in _aliases %}{% set _ = _aliases.append(ww) %}{% endif %}
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+    {% if _aliases|length > 0 %}
+    ServerAlias {{ _aliases | join(' ') }}
+    {% endif %}
+
+    # Serve ACME challenges locally before redirecting other requests
+    Alias /.well-known/acme-challenge "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge"
+    <Directory "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge">
+        Options None
+        AllowOverride None
+        Require all granted
+    </Directory>
+
+    # Forward/redirect to the specified external site/path
+{% if forward_site is defined %}
+    RedirectMatch 301 ^/(?!\.well-known/acme-challenge/)(.*)$ https://{{ forward_site }}/$1
+{% elif forward_url is defined %}
+
+    RedirectMatch 301 ^/(?!\.well-known/acme-challenge/)(.*)$ {{ forward_url }}/$1
+{% else %}
+    # No forwarding target defined
+    RewriteRule ^ - [R=404,L]
+{% endif %}
+</VirtualHost>

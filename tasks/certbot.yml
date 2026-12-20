@@ -1,0 +1,334 @@
+---
+- name: "Check if certbot SSL certificate file exists."
+  stat:
+    path: "{{ letsencrypt_cert_dir }}/{{ inventory_hostname }}/fullchain.pem"
+  register: wp_certfile_exists
+  tags: certbot
+
+- name: Check if certificate needs to be issued
+  set_fact:
+    _wp_need_issue: "{{ not wp_certfile_exists.stat.exists }}"
+  tags: certbot
+
+- name: Check if existing certificate expires soon
+  ansible.builtin.command: >-
+    openssl x509 -in "{{ letsencrypt_cert_dir }}/{{ inventory_hostname }}/fullchain.pem"
+    -checkend {{ (certbot_renew_before_days | default(30) | int) * 86400 }} -noout
+  register: _wp_cert_not_expiring
+  changed_when: false
+  failed_when: false
+  when: wp_certfile_exists.stat.exists
+  tags: certbot
+
+- name: Re-evaluate need to issue if certificate expires soon
+  ansible.builtin.set_fact:
+    _wp_need_issue: "{{ _wp_need_issue or (wp_certfile_exists.stat.exists and (_wp_cert_not_expiring.rc | default(0) | int != 0)) }}"
+  tags: certbot
+
+- name: Check if hostname is a top-level domain (not a subdomain)
+  set_fact:
+    _wp_is_tld: "{{ inventory_hostname.split('.') | length == 2 }}"
+  tags: certbot
+
+- name: Check external DNS resolution of www subdomain
+  ansible.builtin.command: dig +short +time=5 +tries=2 www.{{ inventory_hostname }} A @8.8.8.8
+  register: _wp_external_dns_www
+  changed_when: false
+  failed_when: false
+  when: _wp_is_tld | bool
+  tags: certbot
+
+- name: Determine if www subdomain exists
+  set_fact:
+    _wp_has_www: "{{ (_wp_is_tld | bool) and not (certbot_skip_www | default(false) | bool) and ((_wp_external_dns_www.stdout | default('')).strip() | length > 0) }}"
+  tags: certbot
+
+- name: Build certbot domain list (inventory + optional www + aliases)
+  set_fact:
+    _wp_certbot_domains: >-
+      {{
+        (
+          [inventory_hostname]
+          + ( _wp_has_www | bool
+              | ternary(['www.' ~ inventory_hostname], []) )
+          + (host_alias | default([]))
+          + ( (certbot_skip_www | default(false) | bool)
+              | ternary([], (host_alias | default([]) | map('regex_replace', '^', 'www.') | list)) )
+        ) | unique
+      }}
+  tags: certbot
+
+- name: Read existing certificate SANs (if present)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    openssl x509 -in "{{ letsencrypt_cert_dir }}/{{ inventory_hostname }}/fullchain.pem" -noout -text \
+      | grep -o 'DNS:[^,\n]*' \
+      | sed 's/DNS://'
+  args:
+    executable: /bin/bash
+  register: _wp_existing_sans
+  changed_when: false
+  failed_when: false
+  when: wp_certfile_exists.stat.exists
+  tags: certbot
+
+- name: Re-evaluate need to issue if SANs missing
+  ansible.builtin.set_fact:
+    _wp_need_issue: "{{ _wp_need_issue or ((_wp_certbot_domains | difference(_wp_existing_sans.stdout_lines | default([]))) | length > 0) }}"
+  when: _wp_certbot_domains is defined
+  tags: certbot
+
+- name: Install temporary ACME-only HTTP vhost
+  template:
+    src: vhost-acme.conf.j2
+    dest: /etc/apache2/sites-available/{{ inventory_hostname }}-acme.conf
+  when: _wp_need_issue | bool
+  tags: certbot
+
+- name: Enable temporary ACME-only HTTP vhost
+  command: a2ensite {{ inventory_hostname }}-acme.conf
+  when: _wp_need_issue | bool
+  notify: restart apache
+  tags: certbot
+
+- name: Apply Apache changes for ACME vhost
+  meta: flush_handlers
+  when: _wp_need_issue | bool
+  tags: certbot
+
+- name: "Verify the DNS resolution of {{ dns_domain | default(inventory_hostname) }}"
+  ansible.builtin.command: "dig +short {{ dns_domain | default(inventory_hostname) }} A @8.8.8.8"
+  register: main_dns_check
+  changed_when: false
+  failed_when: false
+  tags: certbot
+
+- name: Evaluate primary DNS match
+  set_fact:
+    _wp_dns_matches: "{{ (hostip in (main_dns_check.stdout_lines | default([]))) }}"
+  tags: certbot
+
+- name: Ensure certbot is installed
+  ansible.builtin.package:
+    name: certbot
+    state: present
+  tags: certbot
+
+- name: "Verify the DNS resolution of aliases"
+  ansible.builtin.command: "dig +short +time=5 +tries=2 {{ item }} A @8.8.8.8"
+  register: alias_dns_checks
+  changed_when: false
+  failed_when: alias_dns_checks.stdout.strip() != hostip
+  with_items: "{{ host_alias | default([]) }}"
+  loop_control:
+    label: "Checking DNS for {{ item }}"
+  tags: certbot
+  ignore_errors: true
+  when: host_alias is defined and host_alias | length > 0
+
+- name: Check external DNS resolution for all certificate domains (A via 8.8.8.8)
+  ansible.builtin.command: "dig +short {{ item }} A @8.8.8.8"
+  register: _wp_external_dns_san_checks
+  changed_when: false
+  failed_when: false
+  loop: "{{ _wp_certbot_domains | default([]) }}"
+  when: _wp_need_issue | bool and (_wp_certbot_domains | length > 0)
+  tags: certbot
+
+- name: Evaluate external DNS match for all certificate domains
+  ansible.builtin.set_fact:
+    _wp_external_dns_sans_match: >-
+      {%- set ok = true -%}
+      {%- for r in (_wp_external_dns_san_checks.results | default([])) -%}
+      {%-   if (hostip | default('')) not in (r.stdout_lines | default([])) -%}
+      {%-     set ok = false -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ ok }}
+  when: _wp_need_issue | bool and (_wp_certbot_domains | length > 0)
+  tags: certbot
+
+# (moved earlier)
+
+- name: Ensure .well-known/acme-challenge directory exists
+  ansible.builtin.file:
+    path: "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge"
+    state: directory
+    owner: www-data
+    group: www-data
+    mode: '0755'
+  when: _wp_need_issue | bool
+  tags: certbot
+
+- name: Create basic index.html for ACME validation
+  ansible.builtin.copy:
+    dest: "{{ webroot }}/{{ inventory_hostname }}/index.html"
+    content: |
+      <!DOCTYPE html>
+      <html><head><title>{{ inventory_hostname }}</title></head>
+      <body><h1>{{ inventory_hostname }}</h1><p>Certificate validation in progress...</p></body>
+      </html>
+    owner: www-data
+    group: www-data
+    mode: '0644'
+  when: _wp_need_issue | bool
+  tags: certbot
+
+- name: Write ACME HTTP reachability probe file
+  ansible.builtin.copy:
+    dest: "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge/acme-reachability.txt"
+    content: "reach:{{ inventory_hostname }}"
+    owner: www-data
+    group: www-data
+    mode: '0644'
+  when: _wp_need_issue | bool
+  tags: certbot
+
+- name: Test ACME file access directly on server
+  ansible.builtin.command: 'curl -s -o /dev/null -w "%{http_code}" "http://localhost/.well-known/acme-challenge/acme-reachability.txt" -H "Host: {{ inventory_hostname }}"'
+  register: _wp_local_curl_test
+  changed_when: false
+  failed_when: false
+  when: _wp_need_issue | bool
+  tags: certbot
+
+- name: Check external DNS resolution of domain
+  ansible.builtin.command: dig +short {{ inventory_hostname }} A @8.8.8.8
+  register: _wp_external_dns
+  changed_when: false
+  failed_when: false
+  when: _wp_need_issue | bool
+  tags: certbot
+
+- name: Debug - Show DNS and local test results
+  ansible.builtin.debug:
+    msg: |
+      Local curl test HTTP status: {{ _wp_local_curl_test.stdout | default('N/A') }}
+      Domain {{ inventory_hostname }} resolves to: {{ _wp_external_dns.stdout | default('No resolution') }}
+      Expected server IP: {{ hostip | default('Not defined') }}
+      DNS matches server: {{ (_wp_external_dns.stdout.strip() == (hostip | default(''))) | default(false) }}
+  when: _wp_need_issue | bool
+  tags: certbot
+
+- name: Skip ACME verification if DNS doesn't point to this server
+  ansible.builtin.debug:
+    msg: "Skipping ACME verification - domain {{ inventory_hostname }} resolves to {{ _wp_external_dns.stdout.strip() | default('unknown') }} but server is {{ hostip | default('unknown') }}"
+  when: _wp_need_issue | bool and (_wp_external_dns.stdout.strip() != (hostip | default('')))
+  tags: certbot
+
+- name: Verify ACME HTTP reachability (http://{{ inventory_hostname }})
+  ansible.builtin.uri:
+    url: "http://{{ inventory_hostname }}/.well-known/acme-challenge/acme-reachability.txt"
+    return_content: true
+    status_code: 200
+    follow_redirects: safe
+    validate_certs: no
+    timeout: 10
+  register: _wp_acme_probe
+  failed_when: false
+  when: _wp_need_issue | bool and (_wp_external_dns.stdout.strip() == (hostip | default('')))
+  tags: certbot
+
+- name: Debug - Show external ACME probe status
+  ansible.builtin.debug:
+    msg: |
+      External ACME probe HTTP status: {{ _wp_acme_probe.status | default('N/A') }}
+      Content (first 64 chars): {{ (_wp_acme_probe.content | default('') )[:64] | replace('\n',' ') }}
+  when: _wp_need_issue | bool and (_wp_external_dns.stdout.strip() == (hostip | default('')))
+  tags: certbot
+
+- name: "Obtain/renew certificate without installing (certonly via webroot)"
+  block:
+    - name: "certbot certonly"
+      command: >-
+        certbot certonly --authenticator webroot --webroot-path {{ webroot }}/{{ inventory_hostname }} --preferred-challenges http-01 --http-01-port 80 --cert-name {{ inventory_hostname }} {{ certbot_use_staging | default(false) | ternary('--test-cert', '') }}
+        {{ _wp_certbot_domains | map('regex_replace', '^', '-d ') | join(' ') }}
+        --non-interactive --agree-tos -m {{ certbot_admin_email | default(admin_email | default(email_admin_default)) }} --no-redirect
+      register: certbot_out
+      retries: 20
+      delay: 15
+      until: >-
+        certbot_out.rc == 0
+        or ('Another instance of Certbot is already running.' not in (certbot_out.stderr | default('')))
+      failed_when: >-
+        certbot_out.rc != 0
+        and ('Another instance of Certbot is already running.' not in (certbot_out.stderr | default('')))
+      changed_when: >-
+        (
+          'Congratulations!' in (certbot_out.stdout | default(''))
+          or 'Successfully received certificate' in (certbot_out.stdout | default(''))
+          or 'Successfully renewed certificate' in (certbot_out.stdout | default(''))
+          or 'Successfully renewed certificates' in (certbot_out.stdout | default(''))
+        )
+  rescue:
+    - name: "Log certbot failure so other hosts can continue"
+      ansible.builtin.debug:
+        msg: |
+          Certbot failed for {{ inventory_hostname }} (rc={{ ansible_failed_result.rc }}):
+          {{ (ansible_failed_result.stderr_lines | default([]))[-1] | default(ansible_failed_result.stderr | default('no stderr')) }}
+  always:
+    - name: Disable temporary ACME-only HTTP vhost
+      ansible.builtin.command: a2dissite {{ inventory_hostname }}-acme.conf
+      notify: restart apache
+      changed_when: false
+      failed_when: false
+  when: _wp_need_issue | bool
+        and (_wp_certbot_domains | length > 0)
+        and (_wp_external_dns_sans_match | default(false) | bool)
+        and (_wp_external_dns.stdout.strip() == (hostip | default('')))
+        and (_wp_local_curl_test.stdout | default('0')) == '200'
+  tags: certbot
+
+- name: Disable temporary ACME-only HTTP vhost (best effort)
+  ansible.builtin.command: a2dissite {{ inventory_hostname }}-acme.conf
+  notify: restart apache
+  changed_when: false
+  failed_when: false
+  when: _wp_need_issue | bool
+  tags: certbot
+
+- name: Check if Let's Encrypt cert exists after certbot run
+  ansible.builtin.stat:
+    path: "{{ letsencrypt_cert_dir }}/{{ inventory_hostname }}/fullchain.pem"
+  register: _wp_certfile_exists_after
+  tags: certbot
+
+- name: Enable SSL virtual host if certificate exists
+  command: a2ensite {{ inventory_hostname }}{{ '-forward' if (forward_site is defined or forward_url is defined) else '' }}-ssl.conf
+  tags: apache
+  notify: restart apache
+  when: _wp_certfile_exists_after.stat.exists | default(false)
+
+- name: Apply Apache changes after ACME
+  meta: flush_handlers
+  when: _wp_need_issue | bool
+  tags: certbot
+
+# Cleanup temporary ACME files (only if they are the placeholder)
+- name: Stat temporary ACME index.html
+  ansible.builtin.stat:
+    path: "{{ webroot }}/{{ inventory_hostname }}/index.html"
+  register: _wp_acme_index_stat
+  tags: certbot
+
+- name: Read temporary ACME index.html
+  ansible.builtin.slurp:
+    path: "{{ webroot }}/{{ inventory_hostname }}/index.html"
+  register: _wp_acme_index_slurp
+  when: _wp_acme_index_stat.stat.exists
+  tags: certbot
+
+- name: Remove temporary ACME index.html if it matches placeholder
+  ansible.builtin.file:
+    path: "{{ webroot }}/{{ inventory_hostname }}/index.html"
+    state: absent
+  when: _wp_acme_index_stat.stat.exists and (
+          (_wp_acme_index_slurp.content | b64decode) is search('Certificate validation in progress\.')
+        )
+  tags: certbot
+
+- name: Remove ACME reachability probe file if present
+  ansible.builtin.file:
+    path: "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge/acme-reachability.txt"
+    state: absent
+  tags: certbot

@@ -1,0 +1,27 @@
+# {{ ansible_managed }}
+<VirtualHost {{ apache_listen_ip | default('*') }}:80>
+    ServerName {{ inventory_hostname }}
+    ServerAlias www.{{ inventory_hostname }}
+    {% if host_alias is defined and host_alias | length > 0 %}
+    ServerAlias {% for a in host_alias %}{{ a }} {% endfor %}
+    {% endif %}
+
+    ServerAdmin {{ admin_email | default('root@localhost') }}
+
+    # Minimal DocumentRoot just to satisfy Apache; we only serve ACME path
+    DocumentRoot {{ webroot }}/{{ inventory_hostname }}
+
+    # Allow ACME path
+    Alias /.well-known/acme-challenge "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge"
+    <Directory "{{ webroot }}/{{ inventory_hostname }}/.well-known/acme-challenge">
+        Options None
+        AllowOverride None
+        Require all granted
+    </Directory>
+
+    # Serve a basic page for non-ACME requests during certificate issuance
+    # This prevents redirects that break ACME validation for www subdomains
+    RewriteEngine On
+    RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+    RewriteRule ^(.*)$ /index.html [L]
+</VirtualHost>
